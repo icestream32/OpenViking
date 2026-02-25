@@ -9,6 +9,7 @@ to EmbeddingMsg objects for asynchronous vector processing.
 
 from openviking.core.context import Context, ContextLevel
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
+from openviking.telemetry import get_current_telemetry
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -18,7 +19,7 @@ class EmbeddingMsgConverter:
     """Converter for Context objects to EmbeddingMsg."""
 
     @staticmethod
-    def from_context(context: Context) -> EmbeddingMsg:
+    def from_context(context: Context, semantic_msg_id: str | None = None) -> EmbeddingMsg:
         """
         Convert a Context object to EmbeddingMsg.
         """
@@ -71,5 +72,7 @@ class EmbeddingMsgConverter:
         embedding_msg = EmbeddingMsg(
             message=vectorization_text,
             context_data=context_data,
+            semantic_msg_id=semantic_msg_id,
+            telemetry_id=get_current_telemetry().telemetry_id,
         )
         return embedding_msg

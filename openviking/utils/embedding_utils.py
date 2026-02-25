@@ -116,6 +116,7 @@ async def vectorize_directory_meta(
     overview: str,
     context_type: str = "resource",
     ctx: Optional[RequestContext] = None,
+    semantic_msg_id: Optional[str] = None,
 ) -> None:
     """
     Vectorize directory metadata (.abstract.md and .overview.md).
@@ -145,7 +146,10 @@ async def vectorize_directory_meta(
         owner_space=owner_space,
     )
     context_abstract.set_vectorize(Vectorize(text=abstract))
-    msg_abstract = EmbeddingMsgConverter.from_context(context_abstract)
+    msg_abstract = EmbeddingMsgConverter.from_context(
+        context_abstract,
+        semantic_msg_id=semantic_msg_id,
+    )
     if msg_abstract:
         await embedding_queue.enqueue(msg_abstract)
         logger.debug(f"Enqueued directory L0 (abstract) for vectorization: {uri}")
@@ -163,7 +167,10 @@ async def vectorize_directory_meta(
         owner_space=owner_space,
     )
     context_overview.set_vectorize(Vectorize(text=overview))
-    msg_overview = EmbeddingMsgConverter.from_context(context_overview)
+    msg_overview = EmbeddingMsgConverter.from_context(
+        context_overview,
+        semantic_msg_id=semantic_msg_id,
+    )
     if msg_overview:
         await embedding_queue.enqueue(msg_overview)
         logger.debug(f"Enqueued directory L1 (overview) for vectorization: {uri}")
@@ -175,6 +182,7 @@ async def vectorize_file(
     parent_uri: str,
     context_type: str = "resource",
     ctx: Optional[RequestContext] = None,
+    semantic_msg_id: Optional[str] = None,
 ) -> None:
     """
     Vectorize a single file.
@@ -242,7 +250,10 @@ async def vectorize_file(
             logger.debug(f"Skipping file {file_path} (no text content or summary)")
             return
 
-        embedding_msg = EmbeddingMsgConverter.from_context(context)
+        embedding_msg = EmbeddingMsgConverter.from_context(
+            context,
+            semantic_msg_id=semantic_msg_id,
+        )
         if not embedding_msg:
             return
 
