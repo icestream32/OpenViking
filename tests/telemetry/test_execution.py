@@ -20,7 +20,6 @@ async def test_run_with_telemetry_returns_usage_and_payload():
     )
 
     assert execution.result == {"status": "ok"}
-    assert execution.usage is not None
     assert execution.telemetry is not None
     assert execution.telemetry["summary"]["operation"] == "search.find"
 
@@ -55,16 +54,14 @@ async def test_run_with_telemetry_rejects_events_selection():
         )
 
 
-def test_attach_telemetry_payload_adds_usage_and_telemetry_to_dict_result():
+def test_attach_telemetry_payload_adds_telemetry_to_dict_result():
     from openviking.telemetry.execution import attach_telemetry_payload
 
     result = attach_telemetry_payload(
         {"root_uri": "viking://resources/demo"},
-        {"duration_ms": 1.2, "token_total": 3},
         {"id": "tm_123", "summary": {"operation": "resources.add_resource"}},
     )
 
-    assert result["usage"]["token_total"] == 3
     assert result["telemetry"]["summary"]["operation"] == "resources.add_resource"
 
 
@@ -75,12 +72,10 @@ def test_attach_telemetry_payload_does_not_mutate_object_result():
 
     attached = attach_telemetry_payload(
         result,
-        {"duration_ms": 1.2, "token_total": 3},
         {"id": "tm_123", "summary": {"operation": "search.find"}},
     )
 
     assert attached is result
-    assert not hasattr(result, "usage")
     assert not hasattr(result, "telemetry")
 
 
@@ -90,12 +85,10 @@ def test_find_result_ignores_usage_and_telemetry_payload_fields():
             "memories": [],
             "resources": [],
             "skills": [],
-            "usage": {"duration_ms": 1.2, "token_total": 3},
             "telemetry": {"id": "tm_123", "summary": {"operation": "search.find"}},
         }
     )
 
-    assert not hasattr(result, "usage")
     assert not hasattr(result, "telemetry")
     assert result.to_dict() == {
         "memories": [],

@@ -19,8 +19,8 @@ async def test_add_resource_success(client: httpx.AsyncClient, sample_markdown_f
     body = resp.json()
     assert body["status"] == "ok"
     assert "time" not in body
-    assert body["usage"]["duration_ms"] >= 0
-    assert body["usage"]["token_total"] >= 0
+    assert "usage" not in body
+    assert "telemetry" not in body
     assert "root_uri" in body["result"]
     assert body["result"]["root_uri"].startswith("viking://")
 
@@ -55,8 +55,7 @@ async def test_add_resource_with_telemetry_wait(client: httpx.AsyncClient, sampl
     assert body["status"] == "ok"
     telemetry_summary = body["telemetry"]["summary"]
     assert telemetry_summary["operation"] == "resources.add_resource"
-    assert body["usage"]["duration_ms"] == telemetry_summary["duration_ms"]
-    assert body["usage"]["token_total"] == telemetry_summary["tokens"]["total"]
+    assert "usage" not in body
     semantic = telemetry_summary["semantic_nodes"]
     assert semantic["total"] is None or semantic["done"] == semantic["total"]
     assert semantic["pending"] in (None, 0)
@@ -80,6 +79,7 @@ async def test_add_resource_with_summary_only_telemetry(
     body = resp.json()
     assert body["status"] == "ok"
     assert "summary" in body["telemetry"]
+    assert "usage" not in body
     assert "events" not in body["telemetry"]
     assert "truncated" not in body["telemetry"]
     assert "dropped" not in body["telemetry"]

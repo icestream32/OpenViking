@@ -43,8 +43,8 @@ async def test_sdk_add_resource(http_client):
     f.write_text(SAMPLE_MD_CONTENT)
 
     result = await client.add_resource(path=str(f), reason="sdk test", wait=True)
-    assert result["usage"]["duration_ms"] >= 0
-    assert result["usage"]["token_total"] >= 0
+    assert "usage" not in result
+    assert "telemetry" not in result
     assert "root_uri" in result
     assert result["root_uri"].startswith("viking://")
 
@@ -134,7 +134,6 @@ async def test_sdk_find_telemetry(http_client):
 
     result = await client.find(query="sample document", limit=5, telemetry=True)
     assert not hasattr(result, "telemetry")
-    assert not hasattr(result, "usage")
 
 
 async def test_sdk_find_summary_only_telemetry(http_client):
@@ -154,7 +153,6 @@ async def test_sdk_find_summary_only_telemetry(http_client):
         telemetry={"summary": True},
     )
     assert not hasattr(result, "telemetry")
-    assert not hasattr(result, "usage")
 
 
 # ===================================================================

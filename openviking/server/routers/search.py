@@ -85,9 +85,8 @@ async def find(
     return Response(
         status="ok",
         result=result,
-        usage=execution.usage,
         telemetry=execution.telemetry,
-    )
+    ).model_dump(exclude_none=True)
 
 
 @router.post("/search")
@@ -125,9 +124,8 @@ async def search(
     return Response(
         status="ok",
         result=result,
-        usage=execution.usage,
         telemetry=execution.telemetry,
-    )
+    ).model_dump(exclude_none=True)
 
 
 @router.post("/grep")

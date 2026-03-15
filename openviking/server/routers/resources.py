@@ -140,9 +140,8 @@ async def add_resource(
     return Response(
         status="ok",
         result=execution.result,
-        usage=execution.usage,
         telemetry=execution.telemetry,
-    )
+    ).model_dump(exclude_none=True)
 
 
 @router.post("/skills")
@@ -169,6 +168,5 @@ async def add_skill(
     return Response(
         status="ok",
         result=execution.result,
-        usage=execution.usage,
         telemetry=execution.telemetry,
-    )
+    ).model_dump(exclude_none=True)

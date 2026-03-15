@@ -191,9 +191,8 @@ async def commit_session(
         return Response(
             status="ok",
             result=execution.result,
-            usage=execution.usage,
             telemetry=execution.telemetry,
-        )
+        ).model_dump(exclude_none=True)
 
     selection = resolve_selection(request.telemetry)
     if selection.include_payload:

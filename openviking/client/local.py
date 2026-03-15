@@ -95,7 +95,6 @@ class LocalClient(BaseClient):
         )
         return attach_telemetry_payload(
             execution.result,
-            execution.usage,
             execution.telemetry,
         )
 
@@ -119,7 +118,6 @@ class LocalClient(BaseClient):
         )
         return attach_telemetry_payload(
             execution.result,
-            execution.usage,
             execution.telemetry,
         )
 
@@ -241,7 +239,6 @@ class LocalClient(BaseClient):
         )
         return attach_telemetry_payload(
             execution.result,
-            execution.usage,
             execution.telemetry,
         )
 
@@ -279,7 +276,6 @@ class LocalClient(BaseClient):
         )
         return attach_telemetry_payload(
             execution.result,
-            execution.usage,
             execution.telemetry,
         )
 
@@ -347,7 +343,6 @@ class LocalClient(BaseClient):
         )
         return attach_telemetry_payload(
             execution.result,
-            execution.usage,
             execution.telemetry,
         )
 

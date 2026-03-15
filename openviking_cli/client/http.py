@@ -228,24 +228,17 @@ class AsyncHTTPClient(BaseClient):
 
     @staticmethod
     def _attach_telemetry(result: Any, response_data: Dict[str, Any]) -> Any:
-        usage = response_data.get("usage")
         telemetry = response_data.get("telemetry")
-        if usage is None and telemetry is None:
+        if telemetry is None:
             return result
 
         if result is None:
             payload: Dict[str, Any] = {}
-            if usage is not None:
-                payload["usage"] = usage
-            if telemetry is not None:
-                payload["telemetry"] = telemetry
+            payload["telemetry"] = telemetry
             return payload
 
         if isinstance(result, dict):
-            if usage is not None:
-                result["usage"] = usage
-            if telemetry is not None:
-                result["telemetry"] = telemetry
+            result["telemetry"] = telemetry
             return result
 
         return result

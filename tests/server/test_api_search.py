@@ -28,8 +28,8 @@ async def test_find_basic(client_with_resource):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"] is not None
-    assert body["usage"]["duration_ms"] >= 0
-    assert body["usage"]["token_total"] >= 0
+    assert "usage" not in body
+    assert "telemetry" not in body
 
 
 async def test_find_with_target_uri(client_with_resource):
@@ -112,8 +112,7 @@ async def test_find_telemetry_metrics(client_with_resource):
     assert "queue" not in summary
     assert "semantic_nodes" not in summary
     assert "memory" not in summary
-    assert body["usage"]["token_total"] == summary["tokens"]["total"]
-    assert body["usage"]["duration_ms"] == summary["duration_ms"]
+    assert "usage" not in body
     assert body["telemetry"]["id"]
     assert body["telemetry"]["id"].startswith("tm_")
 
@@ -147,6 +146,7 @@ async def test_find_summary_only_telemetry(client_with_resource):
     assert resp.status_code == 200
     body = resp.json()
     assert body["telemetry"]["summary"]["operation"] == "search.find"
+    assert "usage" not in body
     assert "events" not in body["telemetry"]
     assert "truncated" not in body["telemetry"]
     assert "dropped" not in body["telemetry"]

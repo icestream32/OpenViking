@@ -144,8 +144,8 @@ async def test_compress_session(client: httpx.AsyncClient):
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert body["usage"]["duration_ms"] >= 0
-    assert body["usage"]["token_total"] >= 0
+    assert "usage" not in body
+    assert "telemetry" not in body
 
 
 async def test_compress_session_with_telemetry(client: httpx.AsyncClient):
@@ -168,8 +168,7 @@ async def test_compress_session_with_telemetry(client: httpx.AsyncClient):
     assert {"total", "llm", "embedding"}.issubset(summary["tokens"].keys())
     assert summary["memory"]["extracted"] is not None
     assert "semantic_nodes" not in summary
-    assert body["usage"]["token_total"] == summary["tokens"]["total"]
-    assert body["usage"]["duration_ms"] == summary["duration_ms"]
+    assert "usage" not in body
 
 
 async def test_compress_session_with_summary_only_telemetry(client: httpx.AsyncClient):
@@ -188,10 +187,10 @@ async def test_compress_session_with_summary_only_telemetry(client: httpx.AsyncC
     body = resp.json()
     assert body["status"] == "ok"
     assert body["telemetry"]["summary"]["operation"] == "session.commit"
+    assert "usage" not in body
     assert "events" not in body["telemetry"]
     assert "truncated" not in body["telemetry"]
     assert "dropped" not in body["telemetry"]
-    assert body["usage"]["duration_ms"] == body["telemetry"]["summary"]["duration_ms"]
 
 
 async def test_extract_session_jsonable_regression(client: httpx.AsyncClient, service, monkeypatch):

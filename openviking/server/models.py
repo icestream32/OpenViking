@@ -15,20 +15,12 @@ class ErrorInfo(BaseModel):
     details: Optional[dict] = None
 
 
-class UsageInfo(BaseModel):
-    """Usage information."""
-
-    duration_ms: Optional[float] = None
-    token_total: Optional[int] = None
-
-
 class Response(BaseModel):
     """Standard API response."""
 
     status: str  # "ok" | "error"
     result: Optional[Any] = None
     error: Optional[ErrorInfo] = None
-    usage: Optional[UsageInfo] = None
     telemetry: Optional[Dict[str, Any]] = None
 
 

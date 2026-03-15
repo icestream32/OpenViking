@@ -21,7 +21,6 @@ class TelemetryExecutionResult(Generic[T]):
     """Executed operation result plus telemetry payloads."""
 
     result: T
-    usage: Optional[dict[str, Any]]
     telemetry: Optional[dict[str, Any]]
     selection: TelemetrySelection
 
@@ -39,43 +38,35 @@ def build_telemetry_payload(
     selection: TelemetrySelection,
     *,
     status: str = "ok",
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """Build usage and telemetry payloads from a finished collector."""
+) -> dict[str, Any] | None:
+    """Build a telemetry payload from a finished collector."""
     snapshot = collector.finish(status=status)
     if snapshot is None:
-        return None, None
+        return None
 
-    usage = snapshot.to_usage_dict()
-    telemetry_payload = None
-    if selection.include_payload:
-        telemetry_payload = snapshot.to_dict(
-            include_summary=selection.include_summary,
-        )
-    return usage, telemetry_payload
+    if not selection.include_payload:
+        return None
+
+    return snapshot.to_dict(
+        include_summary=selection.include_summary,
+    )
 
 
 def attach_telemetry_payload(
     result: Any,
-    usage: Optional[dict[str, Any]],
     telemetry_payload: Optional[dict[str, Any]],
 ) -> Any:
-    """Attach telemetry payloads to a dict or result object."""
-    if usage is None and telemetry_payload is None:
+    """Attach a telemetry payload to a dict result."""
+    if telemetry_payload is None:
         return result
 
     if result is None:
         payload: dict[str, Any] = {}
-        if usage is not None:
-            payload["usage"] = usage
-        if telemetry_payload is not None:
-            payload["telemetry"] = telemetry_payload
+        payload["telemetry"] = telemetry_payload
         return payload
 
     if isinstance(result, dict):
-        if usage is not None:
-            result["usage"] = usage
-        if telemetry_payload is not None:
-            result["telemetry"] = telemetry_payload
+        result["telemetry"] = telemetry_payload
         return result
 
     return result
@@ -103,14 +94,13 @@ async def run_with_telemetry(
         collector.finish(status=error_status)
         raise
 
-    usage, telemetry_payload = build_telemetry_payload(
+    telemetry_payload = build_telemetry_payload(
         collector,
         selection,
         status="ok",
     )
     return TelemetryExecutionResult(
         result=result,
-        usage=usage,
         telemetry=telemetry_payload,
         selection=selection,
     )
