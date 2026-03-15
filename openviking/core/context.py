@@ -55,7 +55,6 @@ class Context:
     def __init__(
         self,
         uri: str,
-        temp_uri: Optional[str] = None,
         parent_uri: Optional[str] = None,
         is_leaf: bool = False,
         abstract: str = "",
@@ -78,7 +77,6 @@ class Context:
         """
         self.id = id or str(uuid4())
         self.uri = uri
-        self.temp_uri = temp_uri
         self.parent_uri = parent_uri
         self.is_leaf = is_leaf
         self.abstract = abstract
@@ -175,8 +173,6 @@ class Context:
             "account_id": self.account_id,
             "owner_space": self.owner_space,
         }
-        if self.temp_uri:
-            data["temp_uri"] = self.temp_uri
         if self.level is not None:
             data["level"] = int(self.level)
 
@@ -197,7 +193,6 @@ class Context:
         user_obj = UserIdentifier.from_dict(user_data) if isinstance(user_data, dict) else user_data
         obj = cls(
             uri=data["uri"],
-            temp_uri=data.get("temp_uri"),
             parent_uri=data.get("parent_uri"),
             is_leaf=data.get("is_leaf", False),
             abstract=data.get("abstract", ""),

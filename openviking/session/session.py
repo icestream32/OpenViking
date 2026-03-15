@@ -7,10 +7,9 @@ Session as Context: Sessions integrated into L0/L1/L2 system.
 
 import json
 import re
-import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from uuid import uuid4
 
 from openviking.message import Message, Part
@@ -92,13 +91,6 @@ class Session:
         self._compression: SessionCompression = SessionCompression()
         self._stats: SessionStats = SessionStats()
         self._loaded = False
-
-        # Temp URI management for COW pattern
-        self._temp_base_uri: Optional[str] = None
-        self._session_temp_uri: Optional[str] = None
-        self._user_temp_uri: Optional[str] = None
-        self._agent_temp_uri: Optional[str] = None
-        self._temp_created_at: Optional[float] = None
 
         logger.info(f"Session created: {self.session_id} for user {self.user}")
 
@@ -305,220 +297,8 @@ class Session:
         logger.info(f"Session {self.session_id} committed")
         return result
 
-    def _create_temp_uris(self) -> Tuple[str, str, str, str]:
-        """Create temp URIs for session, user and agent directories.
-
-        Temp URI structure matches target URI structure for Semantic DAG recursive processing:
-        - Session: viking://temp/session/{user_space}/{session_id}/commit_{uuid}/session/{user_space}/{session_id}/
-        - User: viking://temp/session/{user_space}/{session_id}/commit_{uuid}/user/{user_space}/
-        - Agent: viking://temp/session/{user_space}/{session_id}/commit_{uuid}/agent/{agent_space}/
-
-        Returns:
-            (temp_base_uri, session_temp_uri, user_temp_uri, agent_temp_uri)
-        """
-        temp_base_uri = (
-            f"viking://temp/session/"
-            f"{self.user.user_space_name()}/"
-            f"{self.session_id}/"
-            f"commit_{uuid4().hex[:8]}"
-        )
-
-        # Match target URI structure for Semantic DAG recursive processing
-        session_temp_uri = (
-            f"{temp_base_uri}/session/{self.user.user_space_name()}/{self.session_id}"
-        )
-        user_temp_uri = f"{temp_base_uri}/user/{self.user.user_space_name()}"
-        agent_temp_uri = f"{temp_base_uri}/agent/{self.user.agent_space_name()}"
-
-        self._temp_base_uri = temp_base_uri
-        self._session_temp_uri = session_temp_uri
-        self._user_temp_uri = user_temp_uri
-        self._agent_temp_uri = agent_temp_uri
-        self._temp_created_at = time.time()
-
-        return temp_base_uri, session_temp_uri, user_temp_uri, agent_temp_uri
-
-    async def _cleanup_temp_uris(self) -> None:
-        """Clean up all temp directories after commit."""
-        if self._temp_base_uri:
-            try:
-                await self._viking_fs.delete_temp(self._temp_base_uri, ctx=self.ctx)
-                logger.info(f"Cleaned up temp base: {self._temp_base_uri}")
-            except Exception as e:
-                logger.warning(f"Failed to cleanup temp {self._temp_base_uri}: {e}")
-            finally:
-                self._temp_base_uri = None
-                self._session_temp_uri = None
-                self._user_temp_uri = None
-                self._agent_temp_uri = None
-                self._temp_created_at = None
-
     async def commit_async(self) -> Dict[str, Any]:
-        """Async commit session with Copy-on-Write pattern.
-
-        Process:
-        1. Copy: Copy existing session, user and agent directories to temp
-        2. Write: Make all changes in temp
-        3. Semantic: Trigger semantic processing
-        4. Switch: Atomically switch from temp to target (handled by SemanticProcessor)
-        """
-        result = {
-            "session_id": self.session_id,
-            "status": "committed",
-            "memories_extracted": 0,
-            "active_count_updated": 0,
-            "archived": False,
-            "stats": None,
-        }
-
-        if not self._messages:
-            get_current_telemetry().set("memory.extracted", 0)
-            return result
-
-        if not callable(getattr(self._viking_fs, "copy_directory", None)):
-            logger.info("VikingFS.copy_directory unavailable, falling back to legacy async commit")
-            return await self._commit_async_legacy()
-
-        # ========== Phase 1: Copy ==========
-        temp_base_uri, session_temp_uri, user_temp_uri, agent_temp_uri = self._create_temp_uris()
-
-        try:
-            # 1.1 Copy existing session to temp
-            logger.info(f"Copying session {self.session_id} to temp: {session_temp_uri}")
-            try:
-                await self._viking_fs.copy_directory(
-                    from_uri=self._session_uri,
-                    to_uri=session_temp_uri,
-                    ctx=self.ctx,
-                )
-                logger.info(f"Session copied to temp: {session_temp_uri}")
-            except Exception as e:
-                if "not found" in str(e).lower():
-                    logger.info(f"Session {self.session_id} not found, creating new temp")
-                    await self._viking_fs.mkdir(session_temp_uri, exist_ok=True, ctx=self.ctx)
-                else:
-                    raise
-
-            # 1.2 Copy existing user directory to temp
-            user_uri = f"viking://user/{self.user.user_space_name()}"
-            logger.info(f"Copying user directory to temp: {user_temp_uri}")
-            try:
-                await self._viking_fs.copy_directory(
-                    from_uri=user_uri,
-                    to_uri=user_temp_uri,
-                    ctx=self.ctx,
-                )
-                logger.info(f"User directory copied to temp: {user_temp_uri}")
-            except Exception as e:
-                if "not found" in str(e).lower():
-                    logger.info("User directory not found, creating new temp")
-                    await self._viking_fs.mkdir(user_temp_uri, exist_ok=True, ctx=self.ctx)
-                else:
-                    raise
-
-            # 1.3 Copy existing agent directory to temp
-            agent_uri = f"viking://agent/{self.user.agent_space_name()}"
-            logger.info(f"Copying agent directory to temp: {agent_temp_uri}")
-            try:
-                await self._viking_fs.copy_directory(
-                    from_uri=agent_uri,
-                    to_uri=agent_temp_uri,
-                    ctx=self.ctx,
-                )
-                logger.info(f"Agent directory copied to temp: {agent_temp_uri}")
-            except Exception as e:
-                if "not found" in str(e).lower():
-                    logger.info("Agent directory not found, creating new temp")
-                    await self._viking_fs.mkdir(agent_temp_uri, exist_ok=True, ctx=self.ctx)
-                else:
-                    raise
-
-        except Exception as e:
-            logger.error(f"Failed to copy directories to temp: {e}")
-            await self._cleanup_temp_uris()
-            raise
-
-        # ========== Phase 2: Write (all changes in temp) ==========
-        try:
-            # 2.1 Archive current messages to temp
-            self._compression.compression_index += 1
-            messages_to_archive = self._messages.copy()
-
-            await self._write_archive_to_temp(
-                temp_uri=session_temp_uri,
-                index=self._compression.compression_index,
-                messages=messages_to_archive,
-            )
-
-            self._compression.original_count += len(messages_to_archive)
-            result["archived"] = True
-
-            self._messages.clear()
-            logger.info(
-                f"Archived: {len(messages_to_archive)} messages → "
-                f"{session_temp_uri}/history/archive_{self._compression.compression_index:03d}/"
-            )
-
-            # 2.2 Extract long-term memories (to temp user and agent directories)
-            if self._session_compressor:
-                logger.info(
-                    f"Starting memory extraction from {len(messages_to_archive)} archived messages"
-                )
-                memories = await self._session_compressor.extract_long_term_memories(
-                    messages=messages_to_archive,
-                    user=self.user,
-                    session_id=self.session_id,
-                    ctx=self.ctx,
-                    user_temp_uri=user_temp_uri,
-                    agent_temp_uri=agent_temp_uri,
-                )
-                logger.info(f"Extracted {len(memories)} memories to temp directories")
-                result["memories_extracted"] = len(memories)
-                self._stats.memories_extracted += len(memories)
-                get_current_telemetry().set("memory.extracted", len(memories))
-
-            # 2.3 Write current messages to temp
-            await self._write_messages_to_temp(session_temp_uri, self._messages)
-
-            logger.info(f"Session changes written to temp: {session_temp_uri}")
-            # 2.5 Update active_count
-            active_count_updated = await self._update_active_counts_async()
-            result["active_count_updated"] = active_count_updated
-        except Exception as e:
-            logger.error(f"Failed to write changes to temp: {e}")
-            await self._cleanup_temp_uris()
-            raise
-
-        # ========== Phase 3: Semantic = Switch ===========
-        try:
-            semantic_msg_ids = await self._enqueue_to_semantic_queue(
-                session_temp_uri=session_temp_uri,
-                user_temp_uri=user_temp_uri,
-                agent_temp_uri=agent_temp_uri,
-            )
-
-            logger.info(f"Session, user, agent enqueued to SemanticQueue: {semantic_msg_ids}")
-
-        except Exception as e:
-            logger.error(f"Failed to enqueue to SemanticQueue: {e}")
-            await self._cleanup_temp_uris()
-            raise
-
-        # ========== Update statistics ==========
-        self._stats.compression_count = self._compression.compression_index
-        result["stats"] = {
-            "total_turns": self._stats.total_turns,
-            "contexts_used": self._stats.contexts_used,
-            "skills_used": self._stats.skills_used,
-            "memories_extracted": self._stats.memories_extracted,
-        }
-
-        self._stats.total_tokens = 0
-        logger.info(f"Session {self.session_id} committed (async with COW pattern)")
-        return result
-
-    async def _commit_async_legacy(self) -> Dict[str, Any]:
-        """Fallback async commit for backends without temp-directory copy support."""
+        """Async commit session: create archive, extract memories, persist."""
         result = {
             "session_id": self.session_id,
             "status": "committed",
@@ -531,6 +311,7 @@ class Session:
             get_current_telemetry().set("memory.extracted", 0)
             return result
 
+        # 1. Archive current messages
         self._compression.compression_index += 1
         messages_to_archive = self._messages.copy()
 
@@ -550,15 +331,13 @@ class Session:
 
         self._messages.clear()
         logger.info(
-            "Archived: %s messages -> history/archive_%03d/",
-            len(messages_to_archive),
-            self._compression.compression_index,
+            f"Archived: {len(messages_to_archive)} messages → history/archive_{self._compression.compression_index:03d}/"
         )
 
+        # 2. Extract long-term memories
         if self._session_compressor:
             logger.info(
-                "Starting memory extraction from %s archived messages",
-                len(messages_to_archive),
+                f"Starting memory extraction from {len(messages_to_archive)} archived messages"
             )
             memories = await self._session_compressor.extract_long_term_memories(
                 messages=messages_to_archive,
@@ -571,12 +350,17 @@ class Session:
             self._stats.memories_extracted += len(memories)
             get_current_telemetry().set("memory.extracted", len(memories))
 
+        # 3. Write current messages to AGFS
         await self._write_to_agfs_async(self._messages)
+
+        # 4. Create relations
         await self._write_relations_async()
 
+        # 5. Update active_count
         active_count_updated = await self._update_active_counts_async()
         result["active_count_updated"] = active_count_updated
 
+        # 6. Update statistics
         self._stats.compression_count = self._compression.compression_index
         result["stats"] = {
             "total_turns": self._stats.total_turns,
@@ -586,7 +370,7 @@ class Session:
         }
 
         self._stats.total_tokens = 0
-        logger.info(f"Session {self.session_id} committed (legacy async)")
+        logger.info(f"Session {self.session_id} committed (async)")
         return result
 
     def _update_active_counts(self) -> int:
@@ -769,105 +553,6 @@ class Session:
         )
 
         logger.debug(f"Written archive: {archive_uri}")
-
-    async def _write_archive_to_temp(
-        self,
-        temp_uri: str,
-        index: int,
-        messages: List[Message],
-    ) -> None:
-        """Write archive to temp directory.
-
-        Note: .abstract.md and .overview.md will be generated by Semantic DAG.
-        """
-        archive_uri = f"{temp_uri}/history/archive_{index:03d}"
-
-        lines = [m.to_jsonl() for m in messages]
-        await self._viking_fs.write_file(
-            uri=f"{archive_uri}/messages.jsonl",
-            content="\n".join(lines) + "\n",
-            ctx=self.ctx,
-        )
-
-        # Note: .abstract.md and .overview.md will be generated by Semantic DAG
-        # No need to manually create them here
-
-        logger.debug(f"Written archive to temp: {archive_uri}")
-
-    async def _write_messages_to_temp(self, temp_uri: str, messages: List[Message]) -> None:
-        """Write current messages to temp directory."""
-        lines = [m.to_jsonl() for m in messages]
-        content = "\n".join(lines) + "\n" if lines else ""
-
-        await self._viking_fs.write_file(
-            uri=f"{temp_uri}/messages.jsonl",
-            content=content,
-            ctx=self.ctx,
-        )
-
-    async def _enqueue_to_semantic_queue(
-        self,
-        session_temp_uri: str,
-        user_temp_uri: str,
-        agent_temp_uri: str,
-    ) -> List[str]:
-        """Enqueue session, user, and agent to SemanticQueue for L0/L1 generation.
-
-        The SemanticProcessor will handle:
-        1. Generate L0/L1 for session, user and agent directories
-        2. Atomically switch temp URIs to target URIs
-        3. Create usage relations
-        4. Clean up temp URIs
-
-        Returns:
-            List of message IDs [session_msg_id, user_msg_id, agent_msg_id]
-        """
-        from openviking.storage.queuefs import SemanticMsg, get_queue_manager
-
-        queue_manager = get_queue_manager()
-        semantic_queue = queue_manager.get_queue(queue_manager.SEMANTIC, allow_create=True)
-
-        user_target_uri = f"viking://user/{self.user.user_space_name()}"
-        agent_target_uri = f"viking://agent/{self.user.agent_space_name()}"
-
-        session_msg = SemanticMsg(
-            uri=session_temp_uri,
-            context_type="memory",
-            target_uri=self._session_uri,
-            account_id=self.ctx.account_id,
-            user_id=self.ctx.user.user_id,
-            agent_id=self.ctx.user.agent_id,
-            role=self.ctx.role.value,
-            recursive=True,
-        )
-
-        user_msg = SemanticMsg(
-            uri=user_temp_uri,
-            context_type="memory",
-            target_uri=user_target_uri,
-            account_id=self.ctx.account_id,
-            user_id=self.ctx.user.user_id,
-            agent_id=self.ctx.user.agent_id,
-            role=self.ctx.role.value,
-            recursive=True,
-        )
-
-        agent_msg = SemanticMsg(
-            uri=agent_temp_uri,
-            context_type="memory",
-            target_uri=agent_target_uri,
-            account_id=self.ctx.account_id,
-            user_id=self.ctx.user.user_id,
-            agent_id=self.ctx.user.agent_id,
-            role=self.ctx.role.value,
-            recursive=True,
-        )
-
-        await semantic_queue.enqueue(session_msg)
-        await semantic_queue.enqueue(user_msg)
-        await semantic_queue.enqueue(agent_msg)
-
-        return [session_msg.id, user_msg.id, agent_msg.id]
 
     async def _write_archive_async(
         self,

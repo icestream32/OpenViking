@@ -168,33 +168,36 @@ class TreeBuilder:
         else:
             logger.info(f"[TreeBuilder] Finalizing from temp: {final_uri}")
 
-        # 4. Leave parsed content in temp space and let SemanticProcessor
-        # materialize it into the final URI through the target_uri flow.
+        # 4. Move directory tree from temp to final location in AGFS
+        await self._move_temp_to_dest(viking_fs, temp_doc_uri, final_uri, ctx=ctx)
+        logger.info(f"[TreeBuilder] Moved temp tree: {temp_doc_uri} -> {final_uri}")
+
+        # 5. Cleanup temporary root directory
+        try:
+            await viking_fs.delete_temp(temp_uri, ctx=ctx)
+            logger.info(f"[TreeBuilder] Cleaned up temp root: {temp_uri}")
+        except Exception as e:
+            logger.warning(f"[TreeBuilder] Failed to cleanup temp root: {e}")
+
+        # 6. Enqueue to SemanticQueue for async semantic generation
         if trigger_semantic:
             try:
-                await self._enqueue_semantic_generation(
-                    temp_doc_uri,
-                    final_uri,
-                    "resource",
-                    ctx=ctx,
-                )
-                logger.info(
-                    f"[TreeBuilder] Enqueued semantic generation: {temp_doc_uri} -> {final_uri}"
-                )
+                await self._enqueue_semantic_generation(final_uri, "resource", ctx=ctx)
+                logger.info(f"[TreeBuilder] Enqueued semantic generation for: {final_uri}")
             except Exception as e:
                 logger.error(
                     f"[TreeBuilder] Failed to enqueue semantic generation: {e}", exc_info=True
                 )
 
-        # 5. Return simple BuildingTree (no scanning needed)
+        # 7. Return simple BuildingTree (no scanning needed)
         tree = BuildingTree(
             source_path=source_path,
             source_format=source_format,
         )
         tree._root_uri = final_uri
 
-        # Keep the temp root so downstream summarization can sync it into final_uri.
-        root_context = Context(uri=final_uri, temp_uri=temp_doc_uri)
+        # Create a minimal Context object for the root so that tree.root is not None
+        root_context = Context(uri=final_uri)
         tree.add_context(root_context)
 
         return tree
@@ -259,18 +262,13 @@ class TreeBuilder:
                 logger.debug(f"Parent dir {parent_uri} may already exist: {e}")
 
     async def _enqueue_semantic_generation(
-        self,
-        uri: str,
-        final_uri: str,
-        context_type: str,
-        ctx: RequestContext,
+        self, uri: str, context_type: str, ctx: RequestContext
     ) -> None:
         """
         Enqueue a directory for semantic generation.
 
         Args:
             uri: Directory URI to enqueue
-            final_uri: Final target URI to sync into after semantic processing
             context_type: resource/memory/skill
         """
 
@@ -287,7 +285,6 @@ class TreeBuilder:
             user_id=ctx.user.user_id,
             agent_id=ctx.user.agent_id,
             role=ctx.role.value,
-            target_uri=final_uri,
             telemetry_id=get_current_telemetry().telemetry_id,
         )
         await semantic_queue.enqueue(msg)
